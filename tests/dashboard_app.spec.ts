@@ -34,6 +34,11 @@ test('Dashboard application health check', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Password' }).fill(AUTH_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 
+  const totpFields = page
+    .getByRole('group', { name: 'Enter One-Time Password', exact: true })
+    .getByRole('textbox');
+  await expect(totpFields, 'Authelia must present six one-time password fields').toHaveCount(6);
+
   // Generate a current TOTP code at entry time. Generating from the shared
   // secret (rather than a single code captured once at job start) keeps it valid
   // across the test and any retries — a pre-rendered code expires after ~30s and
@@ -49,8 +54,7 @@ test('Dashboard application health check', async ({ page }) => {
 
   const totpDigits = totp.split('');
   for (let i = 0; i < totpDigits.length; i++) {
-    const label = i === 0 ? 'Please enter verification code. Digit 1' : `Digit ${i + 1}`;
-    await page.locator(`input[aria-label="${label}"]`).fill(totpDigits[i]);
+    await totpFields.nth(i).fill(totpDigits[i]);
   }
 
   // Handle the Authelia consent page. It only appears the first time consent is
