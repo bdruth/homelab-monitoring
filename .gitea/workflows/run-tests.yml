@@ -87,43 +87,59 @@ jobs:
 
       - name: Parse test results
         id: test-results
-        if: steps.playwright-test.outcome == 'failure'
+        if: always() && !cancelled() && steps.playwright-test.outcome == 'failure'
         run: |
-          jq '.suites[].specs[] | .title + ":" + .tests[].results[].status' test-results/test-results.json > test-results/results.txt
-          FAILED_TESTS=$(grep -o "Dashboard application health check.*failed" test-results/results.txt || echo "")
-          if [[ -n "$FAILED_TESTS" ]]; then
-            echo "app_failure=dashboard" >> "$GITHUB_OUTPUT"
-          fi
-
-          FAILED_TESTS=$(grep -o "Indexer application health check.*failed" test-results/results.txt || echo "")
-          if [[ -n "$FAILED_TESTS" ]]; then
-            echo "app_failure=indexer" >> "$GITHUB_OUTPUT"
-          fi
-
-          FAILED_TESTS=$(grep -o "Workflow application health check.*failed" test-results/results.txt || echo "")
-          if [[ -n "$FAILED_TESTS" ]]; then
-            echo "app_failure=workflow" >> "$GITHUB_OUTPUT"
-          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          let report;
+          try {
+            report = JSON.parse(fs.readFileSync('test-results/test-results.json', 'utf8'));
+          } catch {
+            console.error('Could not read the Playwright results');
+            process.exit(1);
+          }
+          if (!Array.isArray(report?.suites)) {
+            console.error('The Playwright results have no suite list');
+            process.exit(1);
+          }
+          const labels = new Map([
+            ['Dashboard application health check', 'Dashboard'],
+            ['Indexer application health check', 'Indexer'],
+            ['Workflow application health check', 'Workflow'],
+          ]);
+          const failed = new Set();
+          const suites = [...report.suites];
+          while (suites.length) {
+            const suite = suites.pop();
+            suites.push(...(suite.suites ?? []));
+            for (const spec of suite.specs ?? []) {
+              if (labels.has(spec.title) && spec.tests?.some(test => test.status === 'unexpected')) {
+                failed.add(labels.get(spec.title));
+              }
+            }
+          }
+          const names = [...labels.values()].filter(label => failed.has(label));
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'app_failure=' + names.join(', ') + '\n');
+          NODE
 
       - name: Send application test failure notification
         uses: umahmood/pushover-actions@main
-        if: steps.test-results.outputs.app_failure
+        if: >-
+          always() && !cancelled() && steps.playwright-test.outcome == 'failure'
+          && steps.test-results.outputs.app_failure != ''
         env:
           PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
           PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
         with:
           status: 'failed'
-          title: '${{ steps.test-results.outputs.app_failure }} monitoring'
-          message: >-
-            ${{ 
-              steps.test-results.outputs.app_failure == 'dashboard' && 'Dashboard' || 
-              steps.test-results.outputs.app_failure == 'indexer' && 'Indexer' || 
-              'Workflow'
-            }} application monitoring failed
+          title: Application monitoring failed
+          message: 'Failed checks: ${{ steps.test-results.outputs.app_failure }}'
 
       - name: Send workflow failure notification
         uses: umahmood/pushover-actions@main
-        if: failure() && steps.test-results.outcome != 'failure'
+        if: >-
+          always() && !cancelled() && (failure() || steps.playwright-test.outcome == 'failure')
+          && steps.test-results.outputs.app_failure == ''
         env:
           PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
           PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
