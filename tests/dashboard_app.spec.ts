@@ -16,7 +16,7 @@ dotenv.config();
  */
 test('Dashboard application health check', async ({ page }) => {
   // Define constants
-  const URL = process.env.DASHBOARD_APP_URL || '';
+  const dashboardUrl = process.env.DASHBOARD_APP_URL || '';
   const DASHBOARD_APP_NAME = process.env.DASHBOARD_APP_NAME || '';
   const AUTH_USERNAME = process.env.AUTH_USERNAME || '';
   const AUTH_PASSWORD = process.env.AUTH_PASSWORD || '';
@@ -24,12 +24,12 @@ test('Dashboard application health check', async ({ page }) => {
   const AUTH_URL_WILDCARD = process.env.AUTH_URL_WILDCARD || '';
   const DASHBOARD_URL_WILDCARD = process.env.DASHBOARD_URL_WILDCARD || '';
 
-  // Step 1: Navigate to the dashboard app
-  await page.goto(URL);
+  // Grafana can serve the dashboard anonymously. Use its explicit login route.
+  const loginUrl = new URL('/login', dashboardUrl);
+  await page.goto(loginUrl.toString());
 
   // Step 2: Handle Authelia authentication
   await page.waitForURL(AUTH_URL_WILDCARD);
-  console.log(`Current URL: ${page.url()}`);
   await page.getByLabel('Username').fill(AUTH_USERNAME);
   await page.getByRole('textbox', { name: 'Password' }).fill(AUTH_PASSWORD);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -65,9 +65,17 @@ test('Dashboard application health check', async ({ page }) => {
     await acceptButton.click();
   }
 
-  // Wait for the dashboard navigation to settle
+  // Wait for the sign-in callback, then open the configured dashboard.
   await page.waitForURL(DASHBOARD_URL_WILDCARD);
-  await page.waitForLoadState('domcontentloaded');
+  const session = await page.request.get(new URL('/api/user', dashboardUrl).toString(), {
+    maxRedirects: 0,
+  });
+  expect(session.status(), 'Grafana must accept the signed-in session').toBe(200);
+  const user = await session.json();
+  expect(Number.isInteger(user?.id) && user.id > 0, 'Grafana must identify a signed-in user').toBe(
+    true
+  );
+  await page.goto(dashboardUrl, { waitUntil: 'domcontentloaded' });
 
   // Step 3: Verify page title (basic availability check)
   await expect(page).toHaveTitle(new RegExp(DASHBOARD_APP_NAME));
