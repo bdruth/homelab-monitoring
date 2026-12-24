@@ -16,6 +16,9 @@ test('Indexer application health check', async ({ page }) => {
   const URL = process.env.INDEXER_APP_URL;
   const INDEXER_APP_NAME = process.env.INDEXER_APP_NAME;
   const INDEXER_NAME = process.env.INDEXER_NAME;
+  if (!URL) {
+    throw new Error('Set INDEXER_APP_URL for the indexer monitor');
+  }
 
   // Step 1: Navigate to the indexer app
   await page.goto(URL);

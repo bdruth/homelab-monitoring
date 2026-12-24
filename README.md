@@ -5,6 +5,7 @@ Automated TypeScript and Playwright-based monitoring for homelab applications. R
 ## Current Monitors
 
 - **Indexer App**: Verifies application availability and checks that a particular indexer is healthy.
+- **Session Archive App**: Checks that the sign-in form renders and that the API rejects unauthenticated requests.
 - **Dashboard App**: Verifies that a dashboard application is accessible and not displaying "No Data" errors. This test handles authentication via an authentication proxy.
 - **Workflow App**: Verifies that the workflow automation application is accessible and that the overview page loads correctly after logging in.
 
@@ -64,6 +65,10 @@ Automated TypeScript and Playwright-based monitoring for homelab applications. R
    echo "WORKFLOW_URL_WILDCARD=**/workflow.example.com/**" >> .env
    echo "WORKFLOW_SERVICE_ACCOUNT_VAULT=your-1password-vault" >> .env
    echo "WORKFLOW_SERVICE_ACCOUNT_ITEM=your-1password-item-name" >> .env
+
+   # Add variables for the session archive monitor
+   echo "SESSION_ARCHIVE_APP_URL=https://archive.example.com" >> .env
+   echo "SESSION_ARCHIVE_APP_NAME=SessionArchive" >> .env
    ```
 
 7. Set up git-crypt (for secure .env file encryption):
