@@ -105,6 +105,7 @@ jobs:
           const labels = new Map([
             ['Dashboard application health check', 'Dashboard'],
             ['Indexer application health check', 'Indexer'],
+            ['Session archive application health check', 'Session archive'],
             ['Workflow application health check', 'Workflow'],
           ]);
           const failed = new Set();
