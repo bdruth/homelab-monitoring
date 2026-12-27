@@ -135,30 +135,73 @@ jobs:
           NODE
 
       - name: Send application test failure notification
-        uses: umahmood/pushover-actions@main
         if: >-
           always() && !cancelled() && steps.playwright-test.outcome == 'failure'
           && steps.test-results.outputs.app_failure != ''
         env:
           PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
           PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
-        with:
-          status: 'failed'
-          title: Application monitoring failed
-          message: 'Failed checks: ${{ steps.test-results.outputs.app_failure }}'
+          PUSHOVER_STATUS: 'failed'
+          PUSHOVER_TITLE: Application monitoring failed
+          PUSHOVER_MESSAGE: 'Failed checks: ${{ steps.test-results.outputs.app_failure }}'
+        run: &send_pushover |
+          node <<'NODE'
+          const {PUSHOVER_TOKEN, PUSHOVER_USER, PUSHOVER_STATUS, PUSHOVER_TITLE, PUSHOVER_MESSAGE,
+            GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_REF} = process.env;
+
+          if (!PUSHOVER_TOKEN || !PUSHOVER_USER) {
+            console.error('Pushover credentials are missing.');
+            process.exit(1);
+          }
+
+          const lines = [`Repo: ${GITHUB_REPOSITORY}`, `Commit: ${GITHUB_SHA.slice(0, 8)}`];
+          if (GITHUB_REF !== undefined) lines.push(`Ref: ${GITHUB_REF}`);
+          if (PUSHOVER_STATUS) lines.push(`Status: ${PUSHOVER_STATUS}`);
+          if (PUSHOVER_MESSAGE) lines.push(PUSHOVER_MESSAGE);
+
+          async function send() {
+            const response = await fetch('https://api.pushover.net/1/messages.json', {
+              method: 'POST',
+              body: new URLSearchParams({
+                token: PUSHOVER_TOKEN,
+                user: PUSHOVER_USER,
+                title: PUSHOVER_TITLE,
+                message: lines.join('\n'),
+              }),
+              redirect: 'error',
+              signal: AbortSignal.timeout(60_000),
+            });
+            if (!response.ok) {
+              console.error(`Pushover returned HTTP ${response.status}.`);
+              process.exitCode = 1;
+              return;
+            }
+            const result = await response.json();
+            if (result?.status !== 1) {
+              console.error('Pushover did not accept the notification.');
+              process.exitCode = 1;
+              return;
+            }
+            console.log('Pushover accepted the notification.');
+          }
+
+          send().catch(() => {
+            console.error('Could not complete the Pushover request.');
+            process.exitCode = 1;
+          });
+          NODE
 
       - name: Send workflow failure notification
-        uses: umahmood/pushover-actions@main
         if: >-
           always() && !cancelled() && (failure() || steps.playwright-test.outcome == 'failure')
           && steps.test-results.outputs.app_failure == ''
         env:
           PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
           PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
-        with:
-          status: ${{ job.status }}
-          title: ${{ github.workflow }}
-          message: 'Workflow failed - ${{ github.actor }}'
+          PUSHOVER_STATUS: ${{ job.status }}
+          PUSHOVER_TITLE: ${{ github.workflow }}
+          PUSHOVER_MESSAGE: 'Workflow failed - ${{ github.actor }}'
+        run: *send_pushover
 
       # If this is a successful run, check if previous run was a failure
       - name: Check previous run status
@@ -187,15 +230,14 @@ jobs:
           echo "Recovered: ${{ steps.check-previous-run.outputs.recovered }}"
 
       - name: Send recovery notification
-        uses: umahmood/pushover-actions@main
         if: success() && steps.check-previous-run.outputs.recovered == 'true'
         env:
           PUSHOVER_TOKEN: ${{ secrets.PUSHOVER_TOKEN }}
           PUSHOVER_USER: ${{ secrets.PUSHOVER_USER }}
-        with:
-          status: 'recovered'
-          title: ${{ github.workflow }}
-          message: 'Monitoring recovered after a failure'
+          PUSHOVER_STATUS: 'recovered'
+          PUSHOVER_TITLE: ${{ github.workflow }}
+          PUSHOVER_MESSAGE: 'Monitoring recovered after a failure'
+        run: *send_pushover
 
       - name: Final status check
         if: steps.playwright-test.outcome == 'failure'
