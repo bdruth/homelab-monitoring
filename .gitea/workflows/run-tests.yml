@@ -69,55 +69,29 @@ jobs:
 
       - name: Run Playwright tests
         id: playwright-test
-        run: yarn test
+        run: |
+          set -euo pipefail
+          umask 077
+          MONITORING_RAW_REPORT=$(mktemp "$RUNNER_TEMP/homelab-monitoring.XXXXXXXX")
+          export MONITORING_RAW_REPORT
+          printf 'MONITORING_RAW_REPORT=%s\n' "$MONITORING_RAW_REPORT" >> "$GITHUB_ENV"
+          yarn test >/dev/null 2>&1
         continue-on-error: true
 
-      - name: Upload test results
-        if: always()
-        # Patched to use Gitea upload artifact action, GH action hard-codes a GHES check that breaks on Gitea
+      - name: Summarize monitoring results
+        id: test-results
+        if: >-
+          always() && !cancelled() && (steps.playwright-test.outcome == 'success'
+          || steps.playwright-test.outcome == 'failure')
+        run: node scripts/summarize-monitoring-results.mjs
+
+      - name: Upload monitoring summary
+        if: always() && !cancelled() && steps.test-results.outcome == 'success'
         uses: christopherhx/gitea-upload-artifact@81f940d004763f986ba3582c007fd842dd5cb0d7 # v4
         with:
-          name: test-results
-          path: test-results/
+          name: monitoring-summary
+          path: test-results/monitoring-summary.json
           retention-days: 7
-
-      - name: Parse test results
-        id: test-results
-        if: always() && !cancelled() && steps.playwright-test.outcome == 'failure'
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          let report;
-          try {
-            report = JSON.parse(fs.readFileSync('test-results/test-results.json', 'utf8'));
-          } catch {
-            console.error('Could not read the Playwright results');
-            process.exit(1);
-          }
-          if (!Array.isArray(report?.suites)) {
-            console.error('The Playwright results have no suite list');
-            process.exit(1);
-          }
-          const labels = new Map([
-            ['Dashboard application health check', 'Dashboard'],
-            ['Indexer application health check', 'Indexer'],
-            ['Session archive application health check', 'Session archive'],
-            ['Workflow application health check', 'Workflow'],
-          ]);
-          const failed = new Set();
-          const suites = [...report.suites];
-          while (suites.length) {
-            const suite = suites.pop();
-            suites.push(...(suite.suites ?? []));
-            for (const spec of suite.specs ?? []) {
-              if (labels.has(spec.title) && spec.tests?.some(test => test.status === 'unexpected')) {
-                failed.add(labels.get(spec.title));
-              }
-            }
-          }
-          const names = [...labels.values()].filter(label => failed.has(label));
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, 'app_failure=' + names.join(', ') + '\n');
-          NODE
 
       - name: Send application test failure notification
         if: >-
