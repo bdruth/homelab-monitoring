@@ -81,33 +81,6 @@ jobs:
           path: test-results/
           retention-days: 7
 
-      - name: Install jq
-        run: |
-          set -euo pipefail
-          release=jq-1.8.2
-          case "$(uname -m)" in
-            x86_64)
-              asset=jq-linux-amd64
-              sha256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
-              ;;
-            aarch64)
-              asset=jq-linux-arm64
-              sha256=8b85c817833814ddca00a144c33705546355afccf0cf39b188f3cdb48b852309
-              ;;
-            *)
-              echo "Unsupported jq architecture: $(uname -m)" >&2
-              exit 1
-              ;;
-          esac
-          binary=$(mktemp)
-          trap 'rm -f "$binary"' EXIT
-          curl --fail --silent --show-error --location --retry 2 --max-time 45 \
-            --proto '=https' --proto-redir '=https' \
-            "https://github.com/jqlang/jq/releases/download/$release/$asset" -o "$binary"
-          printf '%s  %s\n' "$sha256" "$binary" | sha256sum --check
-          install -m 0755 "$binary" /usr/local/bin/jq
-          jq --version
-
       - name: Parse test results
         id: test-results
         if: always() && !cancelled() && steps.playwright-test.outcome == 'failure'
@@ -215,31 +188,12 @@ jobs:
           PUSHOVER_MESSAGE: 'Workflow failed - ${{ github.actor }}'
         run: *send_pushover
 
-      # If this is a successful run, check if previous run was a failure
       - name: Check previous run status
         id: check-previous-run
         if: success() && steps.playwright-test.outcome != 'failure'
-        run: |
-          LAST_RUN_ID=$(curl \
-            -H "Authorization: token ${{ secrets.TOKEN_FOR_GITEA_API }}" \
-            ${{ env.GITEA_HOST }}/api/v1/repos/bruth/homelab-monitoring/actions/runs | \
-            jq '.workflow_runs.[].id' | sort -n | tail -n 2 | head -n 1)
-          LAST_RUN_STATUS=$(curl -s \
-            -H "Authorization: token ${{ secrets.TOKEN_FOR_GITEA_API }}" \
-            "${{ env.GITEA_HOST }}/api/v1/repos/bruth/homelab-monitoring/actions/runs/$LAST_RUN_ID/jobs" | \
-            jq -r '.jobs.[].conclusion')
-          if [[ "$LAST_RUN_STATUS" == "failure" ]]; then
-            echo "recovered=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "recovered=false" >> "$GITHUB_OUTPUT"
-          fi
-          echo "Success? ${{ job.status }}"
-          echo "Previous run ID: $LAST_RUN_ID"
-          echo "Previous run status: $LAST_RUN_STATUS"
-
-      - name: Debug previous run check
-        run: |
-          echo "Recovered: ${{ steps.check-previous-run.outputs.recovered }}"
+        env:
+          GITEA_HISTORY_TOKEN: ${{ secrets.TOKEN_FOR_GITEA_API }}
+        run: node scripts/check-monitoring-recovery.mjs
 
       - name: Send recovery notification
         if: success() && steps.check-previous-run.outputs.recovered == 'true'
