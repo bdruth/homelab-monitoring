@@ -7,6 +7,7 @@ const labels = new Map([
   ['Dashboard application health check', 'Dashboard'],
   ['Indexer application health check', 'Indexer'],
   ['Session archive application health check', 'Session archive'],
+  ['Short links application health check', 'Short links'],
   ['Workflow application health check', 'Workflow'],
 ]);
 const states = new Map([...labels.keys()].map((title) => [title, new Set()]));

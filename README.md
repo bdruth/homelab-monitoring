@@ -69,6 +69,11 @@ Automated TypeScript and Playwright-based monitoring for homelab applications. R
    # Add variables for the session archive monitor
    echo "SESSION_ARCHIVE_APP_URL=https://archive.example.com" >> .env
    echo "SESSION_ARCHIVE_APP_NAME=SessionArchive" >> .env
+
+   # Short-link service monitoring
+   echo "SHORT_LINKS_PUBLIC_URL=https://links.example.com/" >> .env
+   echo "SHORT_LINKS_MANAGEMENT_URL=https://links-admin.example.com/" >> .env
+   echo "SHORT_LINKS_SIGN_IN_URL=https://auth.example.com/" >> .env
    ```
 
 7. Set up git-crypt (for secure .env file encryption):
