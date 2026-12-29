@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { authenticator } from 'otplib';
+import { generate } from 'otplib';
 import dotenv from 'dotenv';
 
 // Load environment variables from .env file
@@ -49,7 +49,7 @@ test('Dashboard application health check', async ({ page }) => {
   const totpSecret = AUTH_TOTP_SECRET.startsWith('otpauth://')
     ? (AUTH_TOTP_SECRET.match(/[?&]secret=([^&]+)/i)?.[1] ?? '')
     : AUTH_TOTP_SECRET;
-  const totp = authenticator.generate(totpSecret);
+  const totp = await generate({ secret: totpSecret });
   expect(totp, 'TOTP code (is AUTH_TOTP_SECRET the seed / otpauth URI?)').toMatch(/^\d{6}$/);
 
   const totpDigits = totp.split('');
